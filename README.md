@@ -5,8 +5,6 @@ A working prototype of the operating tool an Account Manager would run an electr
 **Live demo:** https://l-s-capital.github.io/ampdesk/
 **Single-file build:** [`docs/index.html`](docs/index.html) — the self-contained file GitHub Pages serves. `npm run build` also writes it locally to `dist/ampdesk.html` for offline sharing (git-ignored).
 
-Built by Tobias Hall as part of an Account Manager (electrical services) application. It demonstrates how I would run the role's six accountability areas day-to-day — not as claims on a resume, but as a working system.
-
 ---
 
 ## Why this exists
