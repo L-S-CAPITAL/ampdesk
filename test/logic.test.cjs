@@ -287,6 +287,24 @@ test('buildAlerts: coverage, severity ranking and deterministic order', () => {
   assert.ok(!alerts.some(a => a.refId === 'Q-OK'));
 });
 
+test('buildAlerts: completed job missing WHS test results raises warning', () => {
+  const techs = [tech('a', 58)];
+  const jobs = [
+    {
+      id: 'J-NOTEST', clientId: 'c1', title: 'completed no cert', status: 'completed',
+      quoted: 2000, budgetHrs: 10, actualHrs: 9, estToComplete: { hrs: 0, materials: 0 },
+      materialsCost: 100, techIds: ['a'], completedDate: '2026-11-22',
+      whs: { swms: true, jsa: true, testResults: false }, notesAudited: true
+    }
+  ];
+  assert.deepEqual(L.missingWhsDocs(jobs[0]), ['test results']);
+  const alerts = L.buildAlerts({ jobs, quotes: [], technicians: techs, clients: [] }, baseTargets(), today);
+  const whs = alerts.find(a => a.area === 'WHS' && a.refId === 'J-NOTEST');
+  assert.ok(whs, 'expected WHS alert for missing test results');
+  assert.equal(whs.severity, 'warning');
+  assert.match(whs.title, /test results/);
+});
+
 test('buildAlerts: empty inputs yield an empty queue', () => {
   assert.deepEqual(L.buildAlerts({ jobs: [], quotes: [], technicians: [] }, baseTargets(), today), []);
 });

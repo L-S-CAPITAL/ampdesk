@@ -40,7 +40,7 @@ AmpDesk models exactly that workflow. Every number on the board is computed from
 - **`src/logic.js`** — pure business logic (costing, margin projection, utilisation, quote aging, KPI aggregation, alert generation). No DOM. Runs in the browser and in Node.
 - **`src/data.js`** — illustrative demo dataset (6 clients, 5 crew, 14 jobs, 10 quotes). All dates are generated relative to the day the app is opened, so the workspace always looks current.
 - **`src/app.js` / `index.html` / `src/styles.css`** — rendering layer.
-- **`test/logic.test.cjs`** — 17 automated tests (node:test) covering costing, margin bands, flags, utilisation, quote buckets, alert coverage and dataset integrity.
+- **`test/logic.test.cjs`** — 18 automated tests (node:test) covering costing, margin bands, flags, utilisation, quote buckets, alert coverage and dataset integrity.
 - **`build.mjs`** — inlines CSS + JS into one self-contained HTML file: `dist/ampdesk.html` (local shareable build) and `docs/index.html`, which is committed and served by GitHub Pages.
 
 ## Run it

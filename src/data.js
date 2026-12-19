@@ -1,11 +1,14 @@
 /* AmpDesk demo dataset — an illustrative electrical service portfolio.
  * All dates are offsets from the day the app is opened, so the workspace
- * always looks current. Keep targets in sync with DEFAULT_TARGETS in logic.js. */
+ * always looks current. Targets are cloned from DEFAULT_TARGETS in logic.js. */
 (function (root, factory) {
-  var api = factory();
+  var logic = (typeof module === 'object' && module.exports)
+    ? require('./logic.js')
+    : root.AmpDeskLogic;
+  var api = factory(logic);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.AmpDeskData = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (logic) {
   'use strict';
 
   function buildDemoData(referenceISO) {
@@ -15,19 +18,7 @@
       return new Date(t).toISOString().slice(0, 10);
     }
 
-    var targets = {
-      grossMarginPct: 32,
-      watchBandPct: 5,
-      billableUtilisationPct: 78,
-      downtimePct: 10,
-      quoteFollowUpDays: 5,
-      quoteStaleDays: 10,
-      quoteConversionPct: 55,
-      closeOutDays: 7,
-      unscheduleAlertDays: 5,
-      contactCadenceDays: 30,
-      notesAuditMinPct: 90
-    };
+    var targets = Object.assign({}, logic.DEFAULT_TARGETS);
 
     var clients = [
       {

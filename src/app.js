@@ -15,9 +15,7 @@
   var data = D.buildDemoData(today);
   var T = data.targets;
 
-  var money = function (n) {
-    return new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', maximumFractionDigits: 0 }).format(n || 0);
-  };
+  var money = L.money;
   var pctFmt = function (n) { return (Math.round(n * 10) / 10).toFixed(1) + '%'; };
   var esc = function (s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -65,9 +63,15 @@
     team: 'Team & Utilisation', clients: 'Client Accounts'
   };
 
-  var pill = function (cls, label) { return '<span class="pill ' + cls + '">' + esc(label) + '</span>'; };
-  var jobStatusPill = function (s) { return pill(JOB_STATUS[s][1], JOB_STATUS[s][0]); };
-  var qStatusPill = function (s) { return pill(Q_STATUS[s][1], Q_STATUS[s][0]); };
+  var pill = function (cls, label) { return '<span class="pill ' + esc(cls) + '">' + esc(label) + '</span>'; };
+  var jobStatusPill = function (s) {
+    var m = JOB_STATUS[s] || [String(s), 'grey'];
+    return pill(m[1], m[0]);
+  };
+  var qStatusPill = function (s) {
+    var m = Q_STATUS[s] || [String(s), 'grey'];
+    return pill(m[1], m[0]);
+  };
   var marginPill = function (v) {
     var cls = v.status === 'on-target' ? 'ok' : v.status === 'watch' ? 'warn' : 'bad';
     return pill(cls, pctFmt(v.effectiveMarginPct));
@@ -89,15 +93,15 @@
   // ---------- renderers ------------------------------------------------------
 
   function tile(label, value, target, tone, sub) {
-    return '<div class="tile ' + tone + '"><div class="lbl">' + esc(label) + '</div>' +
+    return '<div class="tile ' + esc(tone) + '"><div class="lbl">' + esc(label) + '</div>' +
       '<div class="val">' + esc(value) + '</div>' +
       '<div class="tgt">' + esc(target) + (sub ? ' · ' + esc(sub) : '') + '</div></div>';
   }
 
   function renderBoard() {
     var alertCards = alerts.map(function (a) {
-      return '<button class="alert" data-jump-tab="' + a.tab + '" data-jump-ref="' + esc(a.refId) + '">' +
-        '<span class="sev ' + a.severity + '"></span>' +
+      return '<button class="alert" data-jump-tab="' + esc(a.tab) + '" data-jump-ref="' + esc(a.refId) + '">' +
+        '<span class="sev ' + esc(a.severity) + '"></span>' +
         '<span class="body"><span class="t">' + esc(a.title) + '</span>' +
         '<span class="d">' + esc(a.detail) + '</span></span>' +
         '<span class="area">' + esc(a.area) + '</span></button>';
@@ -132,13 +136,13 @@
       .slice(0, 6);
     var watchRows = watch.map(function (v) {
       var j = data.jobs.find(function (x) { return x.id === v.id; });
-      return '<tr data-row="' + v.id + '"><td class="num"><b>' + v.id + '</b></td>' +
+      return '<tr data-row="' + esc(v.id) + '"><td class="num"><b>' + esc(v.id) + '</b></td>' +
         '<td><span class="tt">' + esc(j.title) + '</span><div class="small">' + esc(cname(j.clientId)) + '</div></td>' +
         '<td class="num">' + marginPill(v) + '</td><td class="num">' + hrsPill(v) + '</td></tr>';
     }).join('');
 
     var queueRows = queue.slice(0, 5).map(function (q) {
-      return '<tr data-row="' + q.id + '"><td class="num"><b>' + q.id + '</b></td>' +
+      return '<tr data-row="' + esc(q.id) + '"><td class="num"><b>' + esc(q.id) + '</b></td>' +
         '<td><span class="tt">' + esc(q.title) + '</span><div class="small">' + esc(cname(q.clientId)) + '</div></td>' +
         '<td class="num">' + money(q.value) + '</td><td class="num">' + agePill(q.ageDays) + '</td>' +
         '<td>' + qStatusPill(q.status) + '</td></tr>';
@@ -164,8 +168,8 @@
     var chips = statuses.map(function (s) {
       var n = s === 'all' ? data.jobs.length : data.jobs.filter(function (j) { return j.status === s; }).length;
       var label = s === 'all' ? 'All' : JOB_STATUS[s][0];
-      return '<button data-filter="' + s + '" class="' + (state.jobsFilter === s ? 'active' : '') + '">' +
-        label + ' <span class="n">' + n + '</span></button>';
+      return '<button data-filter="' + esc(s) + '" class="' + (state.jobsFilter === s ? 'active' : '') + '">' +
+        esc(label) + ' <span class="n">' + n + '</span></button>';
     }).join('');
 
     var rows = data.jobs
@@ -177,9 +181,11 @@
       })
       .map(function (j) {
         var v = views[j.id];
-        var hint = j.status === 'invoiced' ? 'Realised margin' : 'Projected final margin';
-        return '<tr data-row="' + j.id + '">' +
-          '<td class="num"><b>' + j.id + '</b></td>' +
+        var hint = j.status === 'invoiced' ? 'Realised margin'
+          : j.status === 'completed' ? 'Final margin (awaiting invoice)'
+            : 'Projected final margin';
+        return '<tr data-row="' + esc(j.id) + '">' +
+          '<td class="num"><b>' + esc(j.id) + '</b></td>' +
           '<td><span class="tt">' + esc(j.title) + '</span><div class="small">' + esc(cname(j.clientId)) + '</div></td>' +
           '<td>' + jobStatusPill(j.status) + '</td>' +
           '<td class="small">' + esc(tnames(j.techIds)) + '</td>' +
@@ -213,7 +219,7 @@
         return L.quoteBucket(q, T, today) === b;
       }).map(function (q) {
         var age = L.quoteAgeDays(q, today);
-        return '<div class="qcard" data-row="' + q.id + '"><div class="qh"><b>' + q.id + '</b>' + qStatusPill(q.status) + '</div>' +
+        return '<div class="qcard" data-row="' + esc(q.id) + '"><div class="qh"><b>' + esc(q.id) + '</b>' + qStatusPill(q.status) + '</div>' +
           '<div class="tt">' + esc(q.title) + '</div><div class="small">' + esc(cname(q.clientId)) + '</div>' +
           '<div style="margin-top:6px;display:flex;justify-content:space-between;align-items:baseline">' +
           '<span class="num" style="font-weight:800">' + money(q.value) + '</span>' +
@@ -225,7 +231,7 @@
 
     var closed = data.quotes.filter(function (q) { return q.status === 'won' || q.status === 'lost'; })
       .map(function (q) {
-        return '<tr><td class="num"><b>' + q.id + '</b></td>' +
+        return '<tr><td class="num"><b>' + esc(q.id) + '</b></td>' +
           '<td><span class="tt">' + esc(q.title) + '</span><div class="small">' + esc(cname(q.clientId)) + '</div></td>' +
           '<td class="num">' + money(q.value) + '</td><td>' + qStatusPill(q.status) + '</td>' +
           '<td class="num small">' + fmtDate(q.closedDate) + '</td></tr>';
@@ -247,9 +253,9 @@
           j.techIds.indexOf(t.id) !== -1;
       });
       var chips = activeJobs.map(function (j) {
-        return '<span class="chip" data-jump-tab="jobs" data-jump-ref="' + j.id + '">' + j.id + ' · ' + esc(j.title.split('—')[0].trim()) + '</span>';
+        return '<span class="chip" data-jump-tab="jobs" data-jump-ref="' + esc(j.id) + '">' + esc(j.id) + ' · ' + esc(j.title.split('—')[0].trim()) + '</span>';
       }).join(' ');
-      return '<div class="tcard" data-row="' + t.id + '">' +
+      return '<div class="tcard" data-row="' + esc(t.id) + '">' +
         '<div class="thead"><b>' + esc(t.name) + '</b>' + pill('grey', t.level) + '</div>' +
         '<div class="small" style="margin-top:2px">' + money(t.costRate) + '/h cost · ' + money(t.chargeRate) + '/h charge-out</div>' +
         '<div class="ustack">' +
@@ -281,7 +287,7 @@
       }).join('');
       var contact = 'Last contact ' + s.contactDays + 'd ago · next due ' + fmtDate(s.nextContactDue) + ' ' +
         (s.contactOverdue ? pill('bad', 'Overdue') : pill('ok', 'On cadence'));
-      return '<div class="tcard" data-row="' + c.id + '">' +
+      return '<div class="tcard" data-row="' + esc(c.id) + '">' +
         '<div class="thead"><b>' + esc(c.name) + '</b>' + pill(h[1], h[0]) + '</div>' +
         '<div class="small" style="margin-top:2px">' + esc(c.sector) + '</div>' +
         '<div class="rows">' +
@@ -296,8 +302,9 @@
         '</div>';
     }).join('');
     var totalOpp = Object.keys(clientRows).reduce(function (s, id) { return s + clientRows[id].opportunityValue; }, 0);
+    var accountLabel = data.clients.length + ' account' + (data.clients.length === 1 ? '' : 's');
     return '<div class="statrow"><span class="chip">Total growth pipeline: ' + money(totalOpp) + '</span>' +
-      '<span class="chip">6 accounts · targets ≥ ' + T.contactCadenceDays + 'd contact cadence</span></div>' +
+      '<span class="chip">' + esc(accountLabel) + ' · target ≤ ' + T.contactCadenceDays + 'd contact cadence</span></div>' +
       '<div class="grid">' + cards + '</div>';
   }
 
@@ -307,9 +314,14 @@
 
   function setTab(tab, ref) {
     state.tab = tab;
+    if (tab === 'jobs' && ref) state.jobsFilter = 'all';
     render();
     if (ref) {
-      var row = document.querySelector('[data-row="' + ref + '"]');
+      var rows = document.querySelectorAll('[data-row]');
+      var row = null;
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].dataset.row === ref) { row = rows[i]; break; }
+      }
       if (row) {
         row.classList.remove('flash');
         void row.offsetWidth;

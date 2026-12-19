@@ -45,6 +45,16 @@
     return job.status === 'approved' || job.status === 'scheduled' || job.status === 'in-progress';
   }
   function isClosedJob(job) { return job.status === 'completed' || job.status === 'invoiced'; }
+  function missingWhsDocs(job) {
+    if (!job.whs) return [];
+    var missing = [];
+    if (job.status === 'scheduled' || job.status === 'in-progress') {
+      if (!job.whs.swms) missing.push('SWMS');
+      if (!job.whs.jsa) missing.push('JSA');
+    }
+    if (job.status === 'completed' && !job.whs.testResults) missing.push('test results');
+    return missing;
+  }
   function statusForMargin(marginPct, targets) {
     var floor = targets.grossMarginPct - targets.watchBandPct;
     if (marginPct >= targets.grossMarginPct) return 'on-target';
@@ -100,15 +110,7 @@
     if ((job.status === 'in-progress' || job.status === 'completed') && job.actualHrs > job.budgetHrs) {
       flags.push('hrs-over-budget');
     }
-    if (job.whs) {
-      var missing = [];
-      if (job.status === 'scheduled' || job.status === 'in-progress') {
-        if (!job.whs.swms) missing.push('SWMS');
-        if (!job.whs.jsa) missing.push('JSA');
-      }
-      if (job.status === 'completed' && !job.whs.testResults) missing.push('test results');
-      if (missing.length) flags.push('whs-incomplete');
-    }
+    if (missingWhsDocs(job).length) flags.push('whs-incomplete');
     if (job.status === 'completed' && job.completedDate && todayISO &&
         daysBetween(job.completedDate, todayISO) > targets.closeOutDays) {
       flags.push('close-out-overdue');
@@ -266,12 +268,13 @@
 
   // --- KPI roll-up -------------------------------------------------------------------
   function kpiSummary(data, targets, todayISO) {
+    var open = activeMargin(data.jobs, data.technicians);
     return {
       realisedMargin: realisedMargin(data.jobs, data.technicians),
-      openMargin: activeMargin(data.jobs, data.technicians),
+      openMargin: open,
       utilisation: fleetUtilisation(data.technicians),
       quotes: quoteStats(data.quotes, targets, todayISO),
-      wipValue: activeMargin(data.jobs, data.technicians).quoted
+      wipValue: open.quoted
     };
   }
 
@@ -295,18 +298,15 @@
           tab: 'jobs', refId: j.id
         });
       }
-      if (j.whs && (j.status === 'scheduled' || j.status === 'in-progress')) {
-        var missing = [];
-        if (!j.whs.swms) missing.push('SWMS');
-        if (!j.whs.jsa) missing.push('JSA');
-        if (missing.length) {
-          alerts.push({
-            severity: 'critical', area: 'WHS',
-            title: j.id + ' ' + j.status.replace('-', ' ') + ' without ' + missing.join(' + '),
-            detail: j.title || '',
-            tab: 'jobs', refId: j.id
-          });
-        }
+      var missingWhs = missingWhsDocs(j);
+      if (missingWhs.length) {
+        alerts.push({
+          severity: j.status === 'completed' ? 'warning' : 'critical',
+          area: 'WHS',
+          title: j.id + ' ' + j.status.replace('-', ' ') + ' without ' + missingWhs.join(' + '),
+          detail: j.title || '',
+          tab: 'jobs', refId: j.id
+        });
       }
       if (v.flags.indexOf('close-out-overdue') !== -1) {
         var days = daysBetween(j.completedDate, todayISO);
@@ -427,6 +427,7 @@
     computeJobCost: computeJobCost,
     projectedCost: projectedCost,
     jobMarginView: jobMarginView,
+    missingWhsDocs: missingWhsDocs,
     technicianUtilisation: technicianUtilisation,
     fleetUtilisation: fleetUtilisation,
     quoteAgeDays: quoteAgeDays,

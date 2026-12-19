@@ -201,6 +201,16 @@ tbody tr:hover td{background:#f8fafc}
     return job.status === 'approved' || job.status === 'scheduled' || job.status === 'in-progress';
   }
   function isClosedJob(job) { return job.status === 'completed' || job.status === 'invoiced'; }
+  function missingWhsDocs(job) {
+    if (!job.whs) return [];
+    var missing = [];
+    if (job.status === 'scheduled' || job.status === 'in-progress') {
+      if (!job.whs.swms) missing.push('SWMS');
+      if (!job.whs.jsa) missing.push('JSA');
+    }
+    if (job.status === 'completed' && !job.whs.testResults) missing.push('test results');
+    return missing;
+  }
   function statusForMargin(marginPct, targets) {
     var floor = targets.grossMarginPct - targets.watchBandPct;
     if (marginPct >= targets.grossMarginPct) return 'on-target';
@@ -256,15 +266,7 @@ tbody tr:hover td{background:#f8fafc}
     if ((job.status === 'in-progress' || job.status === 'completed') && job.actualHrs > job.budgetHrs) {
       flags.push('hrs-over-budget');
     }
-    if (job.whs) {
-      var missing = [];
-      if (job.status === 'scheduled' || job.status === 'in-progress') {
-        if (!job.whs.swms) missing.push('SWMS');
-        if (!job.whs.jsa) missing.push('JSA');
-      }
-      if (job.status === 'completed' && !job.whs.testResults) missing.push('test results');
-      if (missing.length) flags.push('whs-incomplete');
-    }
+    if (missingWhsDocs(job).length) flags.push('whs-incomplete');
     if (job.status === 'completed' && job.completedDate && todayISO &&
         daysBetween(job.completedDate, todayISO) > targets.closeOutDays) {
       flags.push('close-out-overdue');
@@ -422,12 +424,13 @@ tbody tr:hover td{background:#f8fafc}
 
   // --- KPI roll-up -------------------------------------------------------------------
   function kpiSummary(data, targets, todayISO) {
+    var open = activeMargin(data.jobs, data.technicians);
     return {
       realisedMargin: realisedMargin(data.jobs, data.technicians),
-      openMargin: activeMargin(data.jobs, data.technicians),
+      openMargin: open,
       utilisation: fleetUtilisation(data.technicians),
       quotes: quoteStats(data.quotes, targets, todayISO),
-      wipValue: activeMargin(data.jobs, data.technicians).quoted
+      wipValue: open.quoted
     };
   }
 
@@ -451,18 +454,15 @@ tbody tr:hover td{background:#f8fafc}
           tab: 'jobs', refId: j.id
         });
       }
-      if (j.whs && (j.status === 'scheduled' || j.status === 'in-progress')) {
-        var missing = [];
-        if (!j.whs.swms) missing.push('SWMS');
-        if (!j.whs.jsa) missing.push('JSA');
-        if (missing.length) {
-          alerts.push({
-            severity: 'critical', area: 'WHS',
-            title: j.id + ' ' + j.status.replace('-', ' ') + ' without ' + missing.join(' + '),
-            detail: j.title || '',
-            tab: 'jobs', refId: j.id
-          });
-        }
+      var missingWhs = missingWhsDocs(j);
+      if (missingWhs.length) {
+        alerts.push({
+          severity: j.status === 'completed' ? 'warning' : 'critical',
+          area: 'WHS',
+          title: j.id + ' ' + j.status.replace('-', ' ') + ' without ' + missingWhs.join(' + '),
+          detail: j.title || '',
+          tab: 'jobs', refId: j.id
+        });
       }
       if (v.flags.indexOf('close-out-overdue') !== -1) {
         var days = daysBetween(j.completedDate, todayISO);
@@ -583,6 +583,7 @@ tbody tr:hover td{background:#f8fafc}
     computeJobCost: computeJobCost,
     projectedCost: projectedCost,
     jobMarginView: jobMarginView,
+    missingWhsDocs: missingWhsDocs,
     technicianUtilisation: technicianUtilisation,
     fleetUtilisation: fleetUtilisation,
     quoteAgeDays: quoteAgeDays,
@@ -603,12 +604,15 @@ tbody tr:hover td{background:#f8fafc}
 <script>
 /* AmpDesk demo dataset — an illustrative electrical service portfolio.
  * All dates are offsets from the day the app is opened, so the workspace
- * always looks current. Keep targets in sync with DEFAULT_TARGETS in logic.js. */
+ * always looks current. Targets are cloned from DEFAULT_TARGETS in logic.js. */
 (function (root, factory) {
-  var api = factory();
+  var logic = (typeof module === 'object' && module.exports)
+    ? require('./logic.js')
+    : root.AmpDeskLogic;
+  var api = factory(logic);
   if (typeof module === 'object' && module.exports) module.exports = api;
   else root.AmpDeskData = api;
-})(typeof self !== 'undefined' ? self : this, function () {
+})(typeof self !== 'undefined' ? self : this, function (logic) {
   'use strict';
 
   function buildDemoData(referenceISO) {
@@ -618,19 +622,7 @@ tbody tr:hover td{background:#f8fafc}
       return new Date(t).toISOString().slice(0, 10);
     }
 
-    var targets = {
-      grossMarginPct: 32,
-      watchBandPct: 5,
-      billableUtilisationPct: 78,
-      downtimePct: 10,
-      quoteFollowUpDays: 5,
-      quoteStaleDays: 10,
-      quoteConversionPct: 55,
-      closeOutDays: 7,
-      unscheduleAlertDays: 5,
-      contactCadenceDays: 30,
-      notesAuditMinPct: 90
-    };
+    var targets = Object.assign({}, logic.DEFAULT_TARGETS);
 
     var clients = [
       {
@@ -762,9 +754,7 @@ tbody tr:hover td{background:#f8fafc}
   var data = D.buildDemoData(today);
   var T = data.targets;
 
-  var money = function (n) {
-    return new Intl.NumberFormat('en-AU', { style: 'currency', currency: 'AUD', maximumFractionDigits: 0 }).format(n || 0);
-  };
+  var money = L.money;
   var pctFmt = function (n) { return (Math.round(n * 10) / 10).toFixed(1) + '%'; };
   var esc = function (s) {
     return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
@@ -812,9 +802,15 @@ tbody tr:hover td{background:#f8fafc}
     team: 'Team & Utilisation', clients: 'Client Accounts'
   };
 
-  var pill = function (cls, label) { return '<span class="pill ' + cls + '">' + esc(label) + '</span>'; };
-  var jobStatusPill = function (s) { return pill(JOB_STATUS[s][1], JOB_STATUS[s][0]); };
-  var qStatusPill = function (s) { return pill(Q_STATUS[s][1], Q_STATUS[s][0]); };
+  var pill = function (cls, label) { return '<span class="pill ' + esc(cls) + '">' + esc(label) + '</span>'; };
+  var jobStatusPill = function (s) {
+    var m = JOB_STATUS[s] || [String(s), 'grey'];
+    return pill(m[1], m[0]);
+  };
+  var qStatusPill = function (s) {
+    var m = Q_STATUS[s] || [String(s), 'grey'];
+    return pill(m[1], m[0]);
+  };
   var marginPill = function (v) {
     var cls = v.status === 'on-target' ? 'ok' : v.status === 'watch' ? 'warn' : 'bad';
     return pill(cls, pctFmt(v.effectiveMarginPct));
@@ -836,15 +832,15 @@ tbody tr:hover td{background:#f8fafc}
   // ---------- renderers ------------------------------------------------------
 
   function tile(label, value, target, tone, sub) {
-    return '<div class="tile ' + tone + '"><div class="lbl">' + esc(label) + '</div>' +
+    return '<div class="tile ' + esc(tone) + '"><div class="lbl">' + esc(label) + '</div>' +
       '<div class="val">' + esc(value) + '</div>' +
       '<div class="tgt">' + esc(target) + (sub ? ' · ' + esc(sub) : '') + '</div></div>';
   }
 
   function renderBoard() {
     var alertCards = alerts.map(function (a) {
-      return '<button class="alert" data-jump-tab="' + a.tab + '" data-jump-ref="' + esc(a.refId) + '">' +
-        '<span class="sev ' + a.severity + '"></span>' +
+      return '<button class="alert" data-jump-tab="' + esc(a.tab) + '" data-jump-ref="' + esc(a.refId) + '">' +
+        '<span class="sev ' + esc(a.severity) + '"></span>' +
         '<span class="body"><span class="t">' + esc(a.title) + '</span>' +
         '<span class="d">' + esc(a.detail) + '</span></span>' +
         '<span class="area">' + esc(a.area) + '</span></button>';
@@ -879,13 +875,13 @@ tbody tr:hover td{background:#f8fafc}
       .slice(0, 6);
     var watchRows = watch.map(function (v) {
       var j = data.jobs.find(function (x) { return x.id === v.id; });
-      return '<tr data-row="' + v.id + '"><td class="num"><b>' + v.id + '</b></td>' +
+      return '<tr data-row="' + esc(v.id) + '"><td class="num"><b>' + esc(v.id) + '</b></td>' +
         '<td><span class="tt">' + esc(j.title) + '</span><div class="small">' + esc(cname(j.clientId)) + '</div></td>' +
         '<td class="num">' + marginPill(v) + '</td><td class="num">' + hrsPill(v) + '</td></tr>';
     }).join('');
 
     var queueRows = queue.slice(0, 5).map(function (q) {
-      return '<tr data-row="' + q.id + '"><td class="num"><b>' + q.id + '</b></td>' +
+      return '<tr data-row="' + esc(q.id) + '"><td class="num"><b>' + esc(q.id) + '</b></td>' +
         '<td><span class="tt">' + esc(q.title) + '</span><div class="small">' + esc(cname(q.clientId)) + '</div></td>' +
         '<td class="num">' + money(q.value) + '</td><td class="num">' + agePill(q.ageDays) + '</td>' +
         '<td>' + qStatusPill(q.status) + '</td></tr>';
@@ -911,8 +907,8 @@ tbody tr:hover td{background:#f8fafc}
     var chips = statuses.map(function (s) {
       var n = s === 'all' ? data.jobs.length : data.jobs.filter(function (j) { return j.status === s; }).length;
       var label = s === 'all' ? 'All' : JOB_STATUS[s][0];
-      return '<button data-filter="' + s + '" class="' + (state.jobsFilter === s ? 'active' : '') + '">' +
-        label + ' <span class="n">' + n + '</span></button>';
+      return '<button data-filter="' + esc(s) + '" class="' + (state.jobsFilter === s ? 'active' : '') + '">' +
+        esc(label) + ' <span class="n">' + n + '</span></button>';
     }).join('');
 
     var rows = data.jobs
@@ -924,9 +920,11 @@ tbody tr:hover td{background:#f8fafc}
       })
       .map(function (j) {
         var v = views[j.id];
-        var hint = j.status === 'invoiced' ? 'Realised margin' : 'Projected final margin';
-        return '<tr data-row="' + j.id + '">' +
-          '<td class="num"><b>' + j.id + '</b></td>' +
+        var hint = j.status === 'invoiced' ? 'Realised margin'
+          : j.status === 'completed' ? 'Final margin (awaiting invoice)'
+            : 'Projected final margin';
+        return '<tr data-row="' + esc(j.id) + '">' +
+          '<td class="num"><b>' + esc(j.id) + '</b></td>' +
           '<td><span class="tt">' + esc(j.title) + '</span><div class="small">' + esc(cname(j.clientId)) + '</div></td>' +
           '<td>' + jobStatusPill(j.status) + '</td>' +
           '<td class="small">' + esc(tnames(j.techIds)) + '</td>' +
@@ -960,7 +958,7 @@ tbody tr:hover td{background:#f8fafc}
         return L.quoteBucket(q, T, today) === b;
       }).map(function (q) {
         var age = L.quoteAgeDays(q, today);
-        return '<div class="qcard" data-row="' + q.id + '"><div class="qh"><b>' + q.id + '</b>' + qStatusPill(q.status) + '</div>' +
+        return '<div class="qcard" data-row="' + esc(q.id) + '"><div class="qh"><b>' + esc(q.id) + '</b>' + qStatusPill(q.status) + '</div>' +
           '<div class="tt">' + esc(q.title) + '</div><div class="small">' + esc(cname(q.clientId)) + '</div>' +
           '<div style="margin-top:6px;display:flex;justify-content:space-between;align-items:baseline">' +
           '<span class="num" style="font-weight:800">' + money(q.value) + '</span>' +
@@ -972,7 +970,7 @@ tbody tr:hover td{background:#f8fafc}
 
     var closed = data.quotes.filter(function (q) { return q.status === 'won' || q.status === 'lost'; })
       .map(function (q) {
-        return '<tr><td class="num"><b>' + q.id + '</b></td>' +
+        return '<tr><td class="num"><b>' + esc(q.id) + '</b></td>' +
           '<td><span class="tt">' + esc(q.title) + '</span><div class="small">' + esc(cname(q.clientId)) + '</div></td>' +
           '<td class="num">' + money(q.value) + '</td><td>' + qStatusPill(q.status) + '</td>' +
           '<td class="num small">' + fmtDate(q.closedDate) + '</td></tr>';
@@ -994,9 +992,9 @@ tbody tr:hover td{background:#f8fafc}
           j.techIds.indexOf(t.id) !== -1;
       });
       var chips = activeJobs.map(function (j) {
-        return '<span class="chip" data-jump-tab="jobs" data-jump-ref="' + j.id + '">' + j.id + ' · ' + esc(j.title.split('—')[0].trim()) + '</span>';
+        return '<span class="chip" data-jump-tab="jobs" data-jump-ref="' + esc(j.id) + '">' + esc(j.id) + ' · ' + esc(j.title.split('—')[0].trim()) + '</span>';
       }).join(' ');
-      return '<div class="tcard" data-row="' + t.id + '">' +
+      return '<div class="tcard" data-row="' + esc(t.id) + '">' +
         '<div class="thead"><b>' + esc(t.name) + '</b>' + pill('grey', t.level) + '</div>' +
         '<div class="small" style="margin-top:2px">' + money(t.costRate) + '/h cost · ' + money(t.chargeRate) + '/h charge-out</div>' +
         '<div class="ustack">' +
@@ -1028,7 +1026,7 @@ tbody tr:hover td{background:#f8fafc}
       }).join('');
       var contact = 'Last contact ' + s.contactDays + 'd ago · next due ' + fmtDate(s.nextContactDue) + ' ' +
         (s.contactOverdue ? pill('bad', 'Overdue') : pill('ok', 'On cadence'));
-      return '<div class="tcard" data-row="' + c.id + '">' +
+      return '<div class="tcard" data-row="' + esc(c.id) + '">' +
         '<div class="thead"><b>' + esc(c.name) + '</b>' + pill(h[1], h[0]) + '</div>' +
         '<div class="small" style="margin-top:2px">' + esc(c.sector) + '</div>' +
         '<div class="rows">' +
@@ -1043,8 +1041,9 @@ tbody tr:hover td{background:#f8fafc}
         '</div>';
     }).join('');
     var totalOpp = Object.keys(clientRows).reduce(function (s, id) { return s + clientRows[id].opportunityValue; }, 0);
+    var accountLabel = data.clients.length + ' account' + (data.clients.length === 1 ? '' : 's');
     return '<div class="statrow"><span class="chip">Total growth pipeline: ' + money(totalOpp) + '</span>' +
-      '<span class="chip">6 accounts · targets ≥ ' + T.contactCadenceDays + 'd contact cadence</span></div>' +
+      '<span class="chip">' + esc(accountLabel) + ' · target ≤ ' + T.contactCadenceDays + 'd contact cadence</span></div>' +
       '<div class="grid">' + cards + '</div>';
   }
 
@@ -1054,9 +1053,14 @@ tbody tr:hover td{background:#f8fafc}
 
   function setTab(tab, ref) {
     state.tab = tab;
+    if (tab === 'jobs' && ref) state.jobsFilter = 'all';
     render();
     if (ref) {
-      var row = document.querySelector('[data-row="' + ref + '"]');
+      var rows = document.querySelectorAll('[data-row]');
+      var row = null;
+      for (var i = 0; i < rows.length; i++) {
+        if (rows[i].dataset.row === ref) { row = rows[i]; break; }
+      }
       if (row) {
         row.classList.remove('flash');
         void row.offsetWidth;
