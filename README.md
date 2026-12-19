@@ -58,4 +58,4 @@ All clients, jobs, technicians and figures are **fictional and illustrative**, b
 
 ---
 
-*Contact: Tobias Hall · tobiasduncanhall@gmail.com · 0406 556 499 · [github.com/L-S-CAPITAL](https://github.com/L-S-CAPITAL)*
+*Contact: Tobias Hall · [linkedin.com/in/tobiashall-swe](https://www.linkedin.com/in/tobiashall-swe) · [github.com/L-S-CAPITAL](https://github.com/L-S-CAPITAL)*

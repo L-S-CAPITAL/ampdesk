@@ -23,10 +23,17 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-      - name: Configure Pages (enables the site on first run)
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Run tests
+        run: npm test
+      - name: Build single-file bundle
+        run: npm run build
+      - name: Configure Pages
         uses: actions/configure-pages@v5
         with:
-          enabled: true
           enablement: true
       - name: Upload artifact
         uses: actions/upload-pages-artifact@v3
